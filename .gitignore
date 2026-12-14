@@ -17,3 +17,14 @@ Recordings/
 *.pidb
 *.booproj
 .DS_Store
+
+# Unity generated folders
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Uu]serSettings/
+
+# Build folders
+[Bb]uild/
+[Bb]uilds/

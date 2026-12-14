@@ -1,186 +1,148 @@
+
 using UnityEngine;
 using UnityEngine.InputSystem;
-using System.Collections;
 
+[RequireComponent(typeof(CharacterController))]
 public class PlayerController : MonoBehaviour
 {
     [Header("Movement")]
-    public float moveSpeed = 5f;
+    public float moveSpeed = 6f;
+    public float rotationSpeed = 12f;
 
-    [Header("Health")]
-    public int maxHealth = 5;
-    public int currentHealth = 5;
+    [Header("Jump")]
+    public float jumpHeight = 2.5f;
+    public float gravity = -20f;
 
-    [Header("Giới hạn màn hình")]
-    public float minX = -8f;
-    public float maxX = 8f;
-    public float minY = -4f;
-    public float maxY = 4f;
+    [Header("Animation")]
+    public Animator animator;
 
-    [Header("Game Over")]
-    public GameObject gameOverText;
+    [Header("Camera")]
+    public CameraController cameraController;
 
-    private bool isInvulnerable = false;
-    private bool isDead = false;
-
-    private SpriteRenderer spriteRenderer;
+    private CharacterController controller;
+    private Vector3 velocity;
 
     void Start()
     {
-        currentHealth = maxHealth;
+        controller = GetComponent<CharacterController>();
 
-        spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>(true);
 
-        if (spriteRenderer == null)
+        if (cameraController == null)
+            cameraController = FindFirstObjectByType<CameraController>();
+
+        if (animator != null)
         {
-            Debug.LogWarning("Player chưa có SpriteRenderer!");
+            animator.applyRootMotion = false;
+            animator.SetFloat("Speed", 0f);
+            animator.SetBool("IsJumping", false);
         }
-        
-        if (gameOverText != null)
+        else
         {
-            gameOverText.SetActive(false);
+            Debug.LogError("Không tìm thấy Animator!");
         }
-        
-        Time.timeScale = 1f;
+
+        if (cameraController == null)
+            Debug.LogError("Không tìm thấy CameraController!");
     }
 
     void Update()
     {
-        if (isDead)
+        if (Keyboard.current == null)
             return;
 
-        Vector2 movement = Vector2.zero;
-        
-        if (Keyboard.current.aKey.isPressed ||
-            Keyboard.current.leftArrowKey.isPressed)
-        {
-            movement.x = -1;
-        }
-        
-        if (Keyboard.current.dKey.isPressed ||
-            Keyboard.current.rightArrowKey.isPressed)
-        {
-            movement.x = 1;
-        }
-        
-        if (Keyboard.current.wKey.isPressed ||
-            Keyboard.current.upArrowKey.isPressed)
-        {
-            movement.y = 1;
-        }
-        
-        if (Keyboard.current.sKey.isPressed ||
-            Keyboard.current.downArrowKey.isPressed)
-        {
-            movement.y = -1;
-        }
-
-        movement = movement.normalized;
-
-        transform.Translate(
-            movement * moveSpeed * Time.deltaTime,
-            Space.World
-        );
-        
-        float x = Mathf.Clamp(
-            transform.position.x,
-            minX,
-            maxX
-        );
-
-        float y = Mathf.Clamp(
-            transform.position.y,
-            minY,
-            maxY
-        );
-
-        transform.position = new Vector3(
-            x,
-            y,
-            transform.position.z
-        );
-    }
-    
-    public void TakeDamage(int damage)
-    {
-        if (isDead)
-            return;
-        
-        if (isInvulnerable)
-            return;
-
-        currentHealth -= damage;
-        
-        if (currentHealth < 0)
-            currentHealth = 0;
-
-        Debug.Log(
-            "Player HP: " +
-            currentHealth +
-            "/" +
-            maxHealth
-        );
-        
-        if (currentHealth <= 0)
-        {
-            GameOver();
-            return;
-        }
-
-        StartCoroutine(DamageEffect());
+        Move();
     }
 
-   
-    IEnumerator DamageEffect()
+    void Move()
     {
-        isInvulnerable = true;
+        Keyboard keyboard = Keyboard.current;
 
-        float timer = 0f;
+        float horizontal = 0f;
+        float vertical = 0f;
 
-        while (timer < 1f)
+        if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
+            horizontal -= 1f;
+
+        if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed)
+            horizontal += 1f;
+
+        if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
+            vertical += 1f;
+
+        if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed)
+            vertical -= 1f;
+
+        Vector3 input = new Vector3(horizontal, 0f, vertical);
+        bool isMoving = input.sqrMagnitude > 0.01f;
+
+        input = Vector3.ClampMagnitude(input, 1f);
+
+        Vector3 moveDirection = input;
+
+        if (cameraController != null)
         {
-            if (spriteRenderer != null)
-            {
-                spriteRenderer.enabled =
-                    !spriteRenderer.enabled;
-            }
+            Vector3 forward = cameraController.GetCameraForward();
+            Vector3 right = cameraController.GetCameraRight();
 
-            yield return new WaitForSeconds(0.1f);
-
-            timer += 0.1f;
+            moveDirection =
+                (forward * vertical + right * horizontal).normalized;
         }
-        
-        if (spriteRenderer != null)
-        {
-            spriteRenderer.enabled = true;
-        }
 
-        isInvulnerable = false;
-    }
-    
-    
-    void GameOver()
-    {
-        if (isDead)
-            return;
+        // Giữ nhân vật trên mặt đất
+        if (controller.isGrounded && velocity.y < 0f)
+            velocity.y = -2f;
 
-        isDead = true;
-
-        Debug.Log("PLAYER GAME OVER");
-        
-        if (gameOverText != null)
+        // Xoay nhân vật theo camera ở góc nhìn thứ nhất
+        if (cameraController != null &&
+            cameraController.IsFirstPerson)
         {
-            gameOverText.SetActive(true);
-        }
-        else
-        {
-            Debug.LogWarning(
-                "Chưa kéo GameOverText vào PlayerController!"
+            transform.rotation = Quaternion.Slerp(
+                transform.rotation,
+                Quaternion.Euler(0f, cameraController.Yaw, 0f),
+                rotationSpeed * Time.deltaTime
             );
         }
-        
-        gameObject.SetActive(false);
-        
-        Time.timeScale = 0f;
+        // Góc nhìn thứ ba: xoay theo hướng di chuyển
+        else if (isMoving)
+        {
+            Quaternion targetRotation =
+                Quaternion.LookRotation(moveDirection);
+
+            transform.rotation = Quaternion.Slerp(
+                transform.rotation,
+                targetRotation,
+                rotationSpeed * Time.deltaTime
+            );
+        }
+
+        // Nhảy
+        if (controller.isGrounded &&
+            keyboard.spaceKey.wasPressedThisFrame)
+        {
+            velocity.y =
+                Mathf.Sqrt(jumpHeight * -2f * gravity);
+        }
+
+        // Trọng lực
+        velocity.y += gravity * Time.deltaTime;
+
+        Vector3 horizontalMovement =
+            isMoving
+                ? moveDirection * moveSpeed * Time.deltaTime
+                : Vector3.zero;
+
+        Vector3 verticalMovement =
+            Vector3.up * velocity.y * Time.deltaTime;
+
+        controller.Move(horizontalMovement + verticalMovement);
+
+        // Animation
+        if (animator != null)
+        {
+            animator.SetFloat("Speed", isMoving ? 1f : 0f);
+            animator.SetBool("IsJumping", !controller.isGrounded);
+        }
     }
 }
